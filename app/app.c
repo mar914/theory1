@@ -1012,7 +1012,7 @@ static void draw_degrees(const char *title, int it, nt_t root, int hdeg, int sev
             mk.root = (uint16_t)PCB(pc_of(cr));
         }
         if (jam) {                           /* the chord bright, the key's scale around it: what to play over it */
-            mk.ok = m;
+            mk.ok = m & (uint16_t)~mk.root;  /* the chord's root stays its own colour */
             for (d = 0; d < s.n; d++)
                 mk.scale |= (uint16_t)PCB(pc_of(scale_note(&s, root, d)));
         } else
