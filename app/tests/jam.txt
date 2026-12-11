@@ -49,6 +49,36 @@ tapkey 8
 release ARP
 expect jamn 3
 expect jamdeg 0
+# played with no button held: G B D is a chord of the key, JAM goes to it and names it; so does a seventh
+key 14 down
+key 18 down
+key 21 down
+wait 30
+expect jamdeg 4
+shot jam-6-heard-V.png
+key 24 down
+wait 30
+shot jam-7-heard-V7.png
+key 14 up
+key 18 up
+key 21 up
+wait 30
+shot jam-8-heard-note.png
+key 24 up
+# Ab C Eb is not in C major: named, in red, and JAM stays where it is
+key 15 down
+key 19 down
+key 22 down
+wait 30
+expect jamdeg 4
+shot jam-9-heard-outside.png
+key 15 up
+key 19 up
+key 22 up
+turn K3 -1
+turn K2 -4
+wait 30
+expect jamdeg 0
 # minor, and FX with Eb: Eb minor (ROOTS 5), not D#; the progression stays, in the new key
 turn SELECT 1
 press FX

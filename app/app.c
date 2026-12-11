@@ -928,12 +928,68 @@ static void draw_scale_like(const scale_t *s, nt_t root, const char *title, int 
     mk.root = (uint16_t)PCB(pc_of(root));
 }
 
-/* JAM's progression: its degrees as roman numerals, the one shown now in the root's colour; none yet: how to */
+/* the keys held now: how many pitch classes, which, and the lowest note */
+static int jam_held(uint32_t *mask, int *low)
+{
+    int i;
+    *mask = 0;
+    *low = -1;
+    for (i = 127; i >= 0; i--)
+        if (ui.held[i]) {
+            *mask |= 1u << (i % 12);
+            *low = i;
+        }
+    return t1_bits(*mask);
+}
+
+/* notes (mask) on a root, in JAM's key: the root's degree if every one of them is in the scale, else -1 */
+static int jam_in(const scale_t *s, uint32_t mask, int rp)
+{
+    int i, d = -1;
+    for (i = 0; i < s->n; i++) {
+        int pc = pc_of(scale_note(s, ROOTS[ui.jam_root], i));
+        mask &= ~(1u << pc);
+        if (pc == rp)
+            d = i;
+    }
+    return mask ? -1 : d;
+}
+
+/* JAM's progression: its degrees as roman numerals, the one shown now in the root's colour; none yet: how to.
+ * While a note or a chord is held, that instead: its name and its place in the key, or that it is outside it */
 static void draw_jam_prog(const scale_t *s, int n)
 {
-    char u[16];
+    char u[32];
     int32_t x = 8;
-    int i;
+    int i, low, ty = 0, rp, inv;
+    uint32_t mask;
+    int bits = jam_held(&mask, &low);
+    if (bits == 1 || bits >= 3) {
+        char t[96], d[8];
+        nt_t r;
+        rp = low % 12;
+        if (bits > 1 && !chord_find(mask, rp, &ty, &rp, &inv)) {
+            t1_tx(8, 170, &FONT_XS, S(S_UNKNOWN_CHORD), C_HI);
+            return;
+        }
+        i = jam_in(s, mask, rp);
+        r = i >= 0 ? scale_note(s, ROOTS[ui.jam_root], i) : nt_of_pc(rp);
+        if (bits == 1)
+            note_name(r, t);
+        else
+            chord_symbol(ty, r, t);
+        str_cat(t, ": ");
+        if (i < 0)
+            t1_strcpy(u, S(S_OUT_OF_SCALE));
+        else if (bits == 1) {
+            int_str(d, i + 1);
+            t1_fmt(u, S(S_DEGREE_OF), d, 0, 0);
+        } else
+            roman(i, ty, u);
+        str_cat(t, u);
+        t1_tx(8, 170, &FONT_XS, t, i < 0 ? COL_BAD : COL_OK);
+        return;
+    }
     if (!ui.jam_n) {
         t1_tx(8, 170, &FONT_XS, S(S_JAM_TIP), C_HI);
         return;
@@ -2216,7 +2272,8 @@ static void draw_jam(void)
 }
 
 /* a key played in JAM. FX held: it is the key's root (spelled as the usual keys are). ARP held: the chord on it,
- * and the next of a progression (the first key after ARP went down starts a new one). Else it only sounds */
+ * and the next of a progression (the first key after ARP went down starts a new one). Else, when the keys held
+ * make a chord of the key, JAM goes to it (the screen names whatever is held: draw_jam_prog) */
 static void jam_note(int note)
 {
     uint32_t btn = plat_buttons();
@@ -2243,6 +2300,19 @@ static void jam_note(int note)
                 ui.jam_deg = (uint8_t)i;
                 break;
             }
+    } else {
+        scale_t s;
+        uint32_t mask;
+        int low, ty, rp, inv;
+        hscale(ui.jam_scale, &s);
+        if (jam_held(&mask, &low) >= 3 && chord_find(mask, low % 12, &ty, &rp, &inv) &&
+            (i = jam_in(&s, mask, rp)) >= 0) {
+            ui.jam_deg = (uint8_t)i;
+            if (ty == degree_chord(&s, i, 4))
+                ui.jam_sev = 1;
+            else if (ty == degree_chord(&s, i, 3))
+                ui.jam_sev = 0;
+        }
     }
 }
 
