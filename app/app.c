@@ -177,7 +177,7 @@ static void play_interval(int b, int semis, int together)
 
 /* ================================================================ screens === */
 enum { SCR_MENU, SCR_TOPICS, SCR_LESSON, SCR_QSETUP, SCR_QUIZ, SCR_QEND, SCR_LAB, SCR_SETTINGS, SCR_SYNLIST,
-       SCR_SYNPAGE };
+       SCR_SYNPAGE, SCR_JAM };
 enum { T_BASICS, T_STAFF, T_INTERVALS, T_SCALES, T_MODES, T_CHORDS, T_HARMONY, T_KEYS, T_WORLD, NTOPICS };
 static const uint8_t TOPIC_ITEMS[NTOPICS] = {NBASICS, STAFF_HI - STAFF_LO + 1, NINTERVALS, NBASESCALES, NMODES, NCHORDS, 9,
                                              NKEYSIG, NWORLD};
@@ -212,6 +212,8 @@ static struct {
     int8_t staff_acc;                    /* the staff lesson's accidental: 0, +1, -1 */
     uint8_t qsel, set_sel;
     uint8_t lab_scale, lab_root;         /* lab_scale 0: none, 1..: SCALES, then modes */
+    uint8_t jam_scale, jam_root, jam_deg, jam_sev;   /* JAM: the key (a Harmony scale, a root), the chord shown */
+    uint8_t jam_prog[8], jam_n, jam_pos, jam_new;    /* its progression (degrees), where it is; ARP just pressed */
     int8_t octave;
     uint32_t keys, btn;
     uint8_t held[128];                   /* notes down, from any source (a count) */
@@ -821,21 +823,22 @@ static void pos_text(int pos, char *b)
 static int lesson_clef(void) { return ui.root[T_STAFF] % clefs_in(cfg.clefs); }
 
 /* =========================================================== the screens === */
+#define NMENU 6
 static void draw_menu(void)
 {
-    static const uint16_t COL[5] = {RGB(70, 170, 255), RGB(255, 150, 40), RGB(80, 220, 120), RGB(190, 110, 255),
-                                    RGB(170, 170, 180)};
-    const char *names[5] = {S(S_M_LESSONS), S(S_M_QUIZ), S(S_M_LAB), SSTR[SS_MENU][th_ui], S(S_M_SETTINGS)};
-    const char *subs[5] = {S(S_M_LESSONS_SUB), S(S_M_QUIZ_SUB), S(S_M_LAB_SUB), SSTR[SS_MENU_SUB][th_ui],
-                           S(S_M_SETTINGS_SUB)};
+    static const uint16_t COL[NMENU] = {RGB(70, 170, 255), RGB(255, 150, 40), RGB(80, 220, 120), RGB(190, 110, 255),
+                                        RGB(170, 170, 180), RGB(240, 80, 70)};
+    const char *names[NMENU] = {S(S_M_LESSONS), S(S_M_QUIZ), S(S_M_LAB), SSTR[SS_MENU][th_ui], S(S_M_SETTINGS), "JAM"};
+    const char *subs[NMENU] = {S(S_M_LESSONS_SUB), S(S_M_QUIZ_SUB), S(S_M_LAB_SUB), SSTR[SS_MENU_SUB][th_ui],
+                               S(S_M_SETTINGS_SUB), S(S_M_JAM_SUB)};
     int i;
     ui_header("THEORY-1", S(S_TAGLINE), C_GRAY);
-    for (i = 0; i < 5; i++) {
-        int32_t y = 28 + i * 39, sel = i == ui.menu;
-        cv_rect(4, y, 232, 37, sel ? COL_SELBG : COL_PANEL);
-        cv_rect(4, y, 4, 37, COL[i]);
-        t1_tx(16, y + 1, &FONT_M, names[i], sel ? C_WHITE : C_GRAY);
-        t1_tx(16, y + 22, &FONT_XS, subs[i], sel ? C_HI : C_DIM);
+    for (i = 0; i < NMENU; i++) {             /* (JAM last: the scripts and habits that count rows still hold) */
+        int32_t y = 27 + i * 33, sel = i == ui.menu;
+        cv_rect(4, y, 232, 32, sel ? COL_SELBG : COL_PANEL);
+        cv_rect(4, y, 4, 32, COL[i]);
+        t1_tx(16, y - 1, &FONT_M, names[i], sel ? C_WHITE : C_GRAY);
+        t1_tx(16, y + 18, &FONT_XS, subs[i], sel ? C_HI : C_DIM);
     }
     hint(S(S_H_MENU));
     mk.scale = WHITE_PCS;
@@ -923,6 +926,98 @@ static void draw_scale_like(const scale_t *s, nt_t root, const char *title, int 
     para(8, y + 2, 226, TR(s->text), C_GRAY, 184);
     mk.scale = m;
     mk.root = (uint16_t)PCB(pc_of(root));
+}
+
+/* JAM's progression: its degrees as roman numerals, the one shown now in the root's colour; none yet: how to */
+static void draw_jam_prog(const scale_t *s, int n)
+{
+    char u[16];
+    int32_t x = 8;
+    int i;
+    if (!ui.jam_n) {
+        t1_tx(8, 170, &FONT_XS, S(S_JAM_TIP), C_HI);
+        return;
+    }
+    for (i = 0; i < ui.jam_n; i++) {
+        roman(ui.jam_prog[i], degree_chord(s, ui.jam_prog[i], n), u);
+        if (x + t1_tw(&FONT_XS, u) > 232)
+            break;
+        x = t1_tx(x, 170, &FONT_XS, u, i == ui.jam_pos && ui.jam_prog[i] == ui.jam_deg ? COL_ROOT : C_HI) + 9;
+    }
+}
+
+/* the chords on a scale's degrees, one chosen: the Harmony lesson (scale it of hscale), and JAM (jam: the key's
+ * scale lit around the chord, and the progression in place of the function) */
+static void draw_degrees(const char *title, int it, nt_t root, int hdeg, int sev, int jam)
+{
+    scale_t s;
+    int d, n = sev ? 4 : 3;
+    uint16_t m = 0;
+    char t[96], u[96];
+    {
+        hscale(it, &s);
+        note_name(root, t);
+        str_cat(t, " ");
+        str_cat(t, TR(s.name));
+        ui_header(title, t, COL_ROOT);
+        for (d = 0; d < 7; d++) {
+            int ty = degree_chord(&s, d, n), i, sel = d == hdeg;
+            int32_t y = 28 + d * 18;
+            nt_t cr = scale_note(&s, root, d), cn[4];
+            if (sel)
+                cv_rect(2, y, 236, 18, COL_SELBG);
+            roman(d, ty, u);
+            t1_tx(8, y + 1, &FONT_B, u, sel ? C_WHITE : C_HI);
+            if (ty >= 0) {
+                chord_symbol(ty, cr, u);
+                t1_tx(78, y + 1, &FONT_B, u, sel ? COL_ROOT : C_WHITE);
+                for (i = 0; i < n; i++)
+                    cn[i] = chord_note(ty, cr, i);
+                notes_text(cn, n, u);            /* (long spellings, Do## and the like: the small capitals) */
+                if (t1_tw(&FONT_XS, u) <= 236 - 150)
+                    t1_tx(150, y + 3, &FONT_XS, u, sel ? C_WHITE : C_GRAY);
+                else if (t1_tw(&FONT_T, u) <= 236 - 150)
+                    t1_tx(150, y + 5, &FONT_T, u, sel ? C_WHITE : C_GRAY);
+                /* (else, in the far keys, the symbol says it: the notes are on the keys and in the line below) */
+                if (sel)
+                    for (i = 0; i < n; i++)
+                        m |= (uint16_t)PCB(pc_of(cn[i]));
+            }
+        }
+        {                                    /* the chosen degree: its name and its function */
+            nt_t cr = scale_note(&s, root, hdeg);
+            int ty = degree_chord(&s, hdeg, n);
+            t1_strcpy(t, degree_name(&s, hdeg));
+            str_cat(t, ": ");
+            if (ty >= 0) {
+                chord_name(ty, cr, u);
+                str_cat(t, u);
+                if (t1_tw(&FONT_XS, t) > 226) {     /* a long name: the symbol instead */
+                    t1_strcpy(t, degree_name(&s, hdeg));
+                    str_cat(t, ": ");
+                    chord_symbol(ty, cr, u);
+                    str_cat(t, u);
+                }
+            }
+            t1_tx(8, 156, &FONT_XS, t, C_WHITE);
+            if (jam)
+                draw_jam_prog(&s, n);
+            else {
+                if (it < 4)
+                    t1_fmt(t, S(S_FUNCTION), FN_NAME[th_ui][degree_fn(hdeg)], 0, 0);
+                else
+                    t1_strcpy(t, S(S_MODE_CHORDS));
+                t1_tx(8, 170, &FONT_XS, t, C_HI);
+            }
+            mk.root = (uint16_t)PCB(pc_of(cr));
+        }
+        if (jam) {                           /* the chord bright, the key's scale around it: what to play over it */
+            mk.ok = m;
+            for (d = 0; d < s.n; d++)
+                mk.scale |= (uint16_t)PCB(pc_of(scale_note(&s, root, d)));
+        } else
+            mk.scale = m;
+    }
 }
 
 static void draw_lesson(void)
@@ -1068,66 +1163,10 @@ static void draw_lesson(void)
         hint(S(S_H_CHORDS));
         break;
     }
-    case T_HARMONY: {
-        scale_t s;
-        int d, n = ui.hseventh ? 4 : 3;
-        uint16_t m = 0;
-        hscale(it, &s);
-        note_name(root, t);
-        str_cat(t, " ");
-        str_cat(t, TR(s.name));
-        ui_header(TOPIC_NAME[th_ui][T_HARMONY], t, COL_ROOT);
-        for (d = 0; d < 7; d++) {
-            int ty = degree_chord(&s, d, n), i, sel = d == ui.hdeg;
-            int32_t y = 28 + d * 18;
-            nt_t cr = scale_note(&s, root, d), cn[4];
-            if (sel)
-                cv_rect(2, y, 236, 18, COL_SELBG);
-            roman(d, ty, u);
-            t1_tx(8, y + 1, &FONT_B, u, sel ? C_WHITE : C_HI);
-            if (ty >= 0) {
-                chord_symbol(ty, cr, u);
-                t1_tx(78, y + 1, &FONT_B, u, sel ? COL_ROOT : C_WHITE);
-                for (i = 0; i < n; i++)
-                    cn[i] = chord_note(ty, cr, i);
-                notes_text(cn, n, u);            /* (long spellings, Do## and the like: the small capitals) */
-                if (t1_tw(&FONT_XS, u) <= 236 - 150)
-                    t1_tx(150, y + 3, &FONT_XS, u, sel ? C_WHITE : C_GRAY);
-                else if (t1_tw(&FONT_T, u) <= 236 - 150)
-                    t1_tx(150, y + 5, &FONT_T, u, sel ? C_WHITE : C_GRAY);
-                /* (else, in the far keys, the symbol says it: the notes are on the keys and in the line below) */
-                if (sel)
-                    for (i = 0; i < n; i++)
-                        m |= (uint16_t)PCB(pc_of(cn[i]));
-            }
-        }
-        {                                    /* the chosen degree: its name and its function */
-            nt_t cr = scale_note(&s, root, ui.hdeg);
-            int ty = degree_chord(&s, ui.hdeg, n);
-            t1_strcpy(t, degree_name(&s, ui.hdeg));
-            str_cat(t, ": ");
-            if (ty >= 0) {
-                chord_name(ty, cr, u);
-                str_cat(t, u);
-                if (t1_tw(&FONT_XS, t) > 226) {     /* a long name: the symbol instead */
-                    t1_strcpy(t, degree_name(&s, ui.hdeg));
-                    str_cat(t, ": ");
-                    chord_symbol(ty, cr, u);
-                    str_cat(t, u);
-                }
-            }
-            t1_tx(8, 156, &FONT_XS, t, C_WHITE);
-            if (it < 4)
-                t1_fmt(t, S(S_FUNCTION), FN_NAME[th_ui][degree_fn(ui.hdeg)], 0, 0);
-            else
-                t1_strcpy(t, S(S_MODE_CHORDS));
-            t1_tx(8, 170, &FONT_XS, t, C_HI);
-            mk.root = (uint16_t)PCB(pc_of(cr));
-        }
-        mk.scale = m;
+    case T_HARMONY:
+        draw_degrees(TOPIC_NAME[th_ui][T_HARMONY], it, root, ui.hdeg, ui.hseventh, 0);
         hint(S(ui.hseventh ? S_H_HARMONY4 : S_H_HARMONY3));
         break;
-    }
     case T_KEYS: {
         const keysig_t *k = &KEYSIGS[it];
         static const nt_t POS_ROOT[12] = {{0, 0}, {4, 0}, {1, 0}, {5, 0}, {2, 0}, {6, 0}, {3, 1}, {1, -1}, {5, -1},
@@ -2168,6 +2207,58 @@ static void draw_lab(void)
 
 /* -------------------------------------------------------------- settings --- */
 enum { ST_LANG, ST_NAMES, ST_CLEFS, ST_SOUND, ST_SPEED, ST_EXT, ST_BLE, ST_DEVICE, ST_RESET, NST };
+/* ---------------------------------------------------------------- JAM --- */
+/* the key set, its chords one step away: for finding a song's chords and what to play over them */
+static void draw_jam(void)
+{
+    draw_degrees("JAM", ui.jam_scale, ROOTS[ui.jam_root], ui.jam_deg, ui.jam_sev, 1);
+    hint(S(S_H_JAM));
+}
+
+/* a key played in JAM. FX held: it is the key's root (spelled as the usual keys are). ARP held: the chord on it,
+ * and the next of a progression (the first key after ARP went down starts a new one). Else it only sounds */
+static void jam_note(int note)
+{
+    uint32_t btn = plat_buttons();
+    int pc = note % 12, i;
+    if (btn >> B_FX & 1u) {
+        static const uint16_t MINORISH = 1u << 1 | 1u << 2 | 1u << 3 | 1u << 4 | 1u << 5 | 1u << 8;
+        int minor = MINORISH >> ui.jam_scale & 1u;
+        const uint8_t *r = minor ? COMMON_MINOR_ROOTS : COMMON_MAJOR_ROOTS;
+        for (i = (int)(minor ? sizeof COMMON_MINOR_ROOTS : sizeof COMMON_MAJOR_ROOTS) - 1; i >= 0; i--)
+            if (pc_of(ROOTS[r[i]]) == pc) {
+                ui.jam_root = r[i];
+                break;
+            }
+    } else if (btn >> B_ARP & 1u) {
+        scale_t s;
+        hscale(ui.jam_scale, &s);
+        for (i = 0; i < 7; i++)
+            if (pc_of(scale_note(&s, ROOTS[ui.jam_root], i)) == pc) {
+                if (ui.jam_new)
+                    ui.jam_n = ui.jam_new = 0;
+                if (ui.jam_n < 8)
+                    ui.jam_prog[ui.jam_n++] = (uint8_t)i;
+                ui.jam_pos = (uint8_t)(ui.jam_n - 1);
+                ui.jam_deg = (uint8_t)i;
+                break;
+            }
+    }
+}
+
+/* PLAY in JAM: the chord shown, in its place above the key's root */
+static void jam_play(void)
+{
+    scale_t s;
+    int ty, i, b;
+    hscale(ui.jam_scale, &s);
+    ty = degree_chord(&s, ui.jam_deg, ui.jam_sev ? 4 : 3);
+    b = base_midi(ROOTS[ui.jam_root]) + s.semi[ui.jam_deg];
+    play_stop();
+    for (i = 0; ty >= 0 && i < CHORDS[ty].n; i++)
+        play_note(plat_ms() + 30u, b + CHORDS[ty].semi[i], 1500u, 85);
+}
+
 static const int SET_LABEL[NST] = {S_SET_LANG, S_SET_NAMES, S_SET_CLEFS, S_SET_SOUND, S_SET_SPEED, S_SET_EXT,
                                    S_SET_BLE, S_SET_DEVICE, S_SET_RESET};
 static const char *set_name(int i) { return S(SET_LABEL[i]); }
@@ -2321,6 +2412,8 @@ static void note_in(int note, int vel, int on, int outside)
                 for (i = 0; i < 7; i++)
                     ui.hist[i] = ui.hist[i + 1];
             ui.hist[ui.nhist < 8 ? ui.nhist++ : 7] = (uint8_t)note;
+        } else if (ui.screen == SCR_JAM) {
+            jam_note(note);
         } else if (ui.screen == SCR_QUIZ) {
             q_note(note);
         }
@@ -2382,7 +2475,7 @@ static void ui_enter(void)
     switch (ui.screen) {
     case SCR_MENU:
         ui_go(ui.menu == 0 ? SCR_TOPICS : ui.menu == 1 ? SCR_QSETUP : ui.menu == 2 ? SCR_LAB :
-              ui.menu == 3 ? SCR_SYNLIST : SCR_SETTINGS);
+              ui.menu == 3 ? SCR_SYNLIST : ui.menu == 4 ? SCR_SETTINGS : SCR_JAM);
         break;
     case SCR_SYNLIST:
         ui_go(SCR_SYNPAGE);
@@ -2422,7 +2515,7 @@ static void ui_encoder(int e, int d)
     switch (ui.screen) {
     case SCR_MENU:
         if (e == EN_SELECT)
-            ui.menu = (uint8_t)t1_wrap(ui.menu + d, 5);
+            ui.menu = (uint8_t)t1_wrap(ui.menu + d, NMENU);
         break;
     case SCR_SYNLIST:
         if (e == EN_SELECT || e == EN_ALGO)
@@ -2490,6 +2583,16 @@ static void ui_encoder(int e, int d)
         else if (e == EN_K1 || e == EN_PRESET)
             ui.lab_root = (uint8_t)t1_wrap(ui.lab_root + d, NROOTS);
         break;
+    case SCR_JAM:                             /* as the Harmony lesson's knobs */
+        if (e == EN_SELECT)
+            ui.jam_scale = (uint8_t)t1_wrap(ui.jam_scale + d, NHSCALES);
+        else if (e == EN_K1 || e == EN_PRESET)
+            ui.jam_root = (uint8_t)t1_wrap(ui.jam_root + d, NROOTS);
+        else if (e == EN_K2)
+            ui.jam_deg = (uint8_t)t1_wrap(ui.jam_deg + d, 7);
+        else if (e == EN_K3)
+            ui.jam_sev ^= 1u;
+        break;
     case SCR_SETTINGS:
         if (e == EN_SELECT)
             ui.set_sel = (uint8_t)t1_wrap(ui.set_sel + d, NST);
@@ -2538,6 +2641,12 @@ static void ui_button(int b)
     case B_OCTDN: case B_OCTUP: {
         int o = clamp(ui.octave + (b == B_OCTUP ? 1 : -1), -2, 2);
         int i;
+        if (ui.screen == SCR_JAM && ui.jam_n > 1) {   /* JAM with a progression: its next and previous chord */
+            ui.jam_pos = (uint8_t)t1_wrap(ui.jam_pos + (b == B_OCTUP ? 1 : -1), ui.jam_n);
+            ui.jam_deg = ui.jam_prog[ui.jam_pos];
+            ui.redraw = 1;
+            return;
+        }
         if (o != ui.octave) {
             for (i = 0; i < 128; i++)          /* a key held across the change would not find its note off */
                 if (ui.held[i]) {
@@ -2606,6 +2715,14 @@ static void ui_button(int b)
             lab_scale_play();
         else if (b == B_EDIT)
             names_next();
+        break;
+    case SCR_JAM:
+        if (b == B_PLAY)
+            jam_play();
+        else if (b == B_EDIT)
+            names_next();
+        else if (b == B_ARP)                  /* the next key played with it starts a new progression */
+            ui.jam_new = 1;
         break;
     default: break;
     }
@@ -2692,7 +2809,7 @@ static void speak(void)
                 str_cat(t, syn_pg()->text[th_ui]);
             }
         } else
-            t1_strcpy(t, S(where[ui.screen & 7u]));
+            t1_strcpy(t, ui.screen == SCR_JAM ? "JAM" : S(where[ui.screen & 7u]));
         if (ui.screen == SCR_QUIZ) {
             str_cat(t, ". ");
             str_cat(t, q.l1);
@@ -2724,6 +2841,7 @@ static void draw_all(void)
         break;
     case SCR_QEND: draw_qend(); btn_live |= 1u << B_SEL; break;
     case SCR_LAB: draw_lab(); btn_live |= 1u << B_PLAY | 1u << B_EDIT; break;
+    case SCR_JAM: draw_jam(); btn_live |= 1u << B_PLAY | 1u << B_EDIT | 1u << B_FX | 1u << B_ARP; break;
     case SCR_SETTINGS: draw_settings(); btn_live |= 1u << B_SEL | 1u << B_SAVE; break;
     case SCR_SYNLIST: draw_synlist(); btn_live |= 1u << B_SEL; break;
     case SCR_SYNPAGE: draw_synpage(); btn_live |= 1u << B_SEL | 1u << B_PLAY | 1u << B_FX; break;
@@ -2846,6 +2964,12 @@ int app_expect(const char *what, int *got)
         *got = syn.ch;
     else if (!strcmp(what, "synpage"))
         *got = syn.page;
+    else if (!strcmp(what, "jamroot"))
+        *got = ui.jam_root;
+    else if (!strcmp(what, "jamdeg"))
+        *got = ui.jam_deg;
+    else if (!strcmp(what, "jamn"))
+        *got = ui.jam_n;
     else
         return 0;
     return 1;

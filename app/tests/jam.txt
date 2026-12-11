@@ -1,0 +1,101 @@
+# JAM in the host simulator: the key set with FX and a key, a chord and a progression with ARP and keys,
+# OCT- / OCT+ through the progression, and the screen and the menu in every language (no text cut).
+# Keys by number: 0 is F3, 7 C4, 8 C#4, 10 Eb4, 12 F4, 14 G4.
+wait 900
+turn SELECT 5
+tap SEL
+wait 50
+expect screen 10
+expect jamroot 0
+expect jamdeg 0
+expect jamn 0
+shot jam-1-start.png
+turn K2 3
+wait 20
+expect jamdeg 3
+turn K2 -3
+# FX held and G: the key is G (ROOTS 10); and C again
+press FX
+tapkey 14
+release FX
+wait 30
+expect jamroot 10
+press FX
+tapkey 7
+release FX
+wait 30
+expect jamroot 0
+# ARP held and C F G: I IV V, the V shown
+press ARP
+tapkey 7
+tapkey 12
+tapkey 14
+release ARP
+wait 30
+expect jamn 3
+expect jamdeg 4
+shot jam-2-I-IV-V.png
+tap OCT+
+expect jamdeg 0
+tap OCT+
+expect jamdeg 3
+tap OCT-
+expect jamdeg 0
+# a key alone changes nothing; nor does one outside the scale with ARP
+tapkey 12
+expect jamdeg 0
+press ARP
+tapkey 8
+release ARP
+expect jamn 3
+expect jamdeg 0
+# minor, and FX with Eb: Eb minor (ROOTS 5), not D#; the progression stays, in the new key
+turn SELECT 1
+press FX
+tapkey 10
+release FX
+wait 30
+expect jamroot 5
+expect jamn 3
+turn K3 1
+wait 30
+shot jam-3-Eb-minor-7ths.png
+# a new progression replaces the old one
+press ARP
+tapkey 10
+release ARP
+expect jamn 1
+expect jamdeg 0
+tap PLAY
+wait 100
+expect voices 4
+wait 2000
+# every language: JAM and the menu
+lang 0
+tap HOME
+wait 50
+shot jam-4-menu.png
+tap SEL
+wait 50
+lang 1
+tap HOME
+wait 50
+tap SEL
+wait 50
+shot jam-5-en.png
+lang 2
+tap HOME
+wait 50
+tap SEL
+wait 50
+lang 3
+tap HOME
+wait 50
+tap SEL
+wait 50
+lang 4
+tap HOME
+wait 50
+tap SEL
+wait 50
+expect screen 10

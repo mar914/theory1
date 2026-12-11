@@ -27,6 +27,7 @@ enum {
     S_H_STAFF, S_CLEF_TEXT, S_POS_LINE, S_POS_SPACE, S_POS_ABOVE, S_POS_BELOW, S_POS_LEDGER_UP, S_POS_LEDGER_DOWN,
     S_POS_OVER_LEDGER, S_POS_UNDER_LEDGER, S_MIDDLE_C, S_OUT_OF_KEYS, S_Q_STAFF, S_Q_EARNOTE1, S_Q_EARNOTE2,
     S_Q_EARNOTES2, S_SET_CLEFS,
+    S_M_JAM_SUB, S_H_JAM, S_JAM_TIP,
     NSTR
 };
 
@@ -288,6 +289,15 @@ static const char *const STR[NSTR][NLANGS] = {
     [S_Q_EARNOTES2] = {"Suona le 2 note, in ordine", "Play the 2 notes, in order", "Toca las 2 notas, en orden",
                        "Spiel die 2 Töne der Reihe nach", "Joue les 2 notes, dans l'ordre"},
     [S_SET_CLEFS] = {"Chiavi", "Clefs", "Claves", "Schlüssel", "Clés"},
+    [S_M_JAM_SUB] = {"scegli la tonalità, salta tra i suoi accordi", "set the key, jump between its chords",
+                     "elige la tonalidad, salta entre sus acordes", "Tonart wählen, zwischen Akkorden springen",
+                     "choisis la tonalité, saute entre ses accords"},
+    [S_H_JAM] = {"FX+TASTO TONICA  ARP+TASTI ACCORDI  OCT AVANTI", "FX+KEY ROOT  ARP+KEYS CHORDS  OCT NEXT",
+                 "FX+TECLA TÓNICA  ARP+TECLAS ACORDES  OCT SIGUE", "FX+TASTE GRUNDTON  ARP+TASTEN AKKORDE  OCT WEITER",
+                 "FX+TOUCHE TONIQUE  ARP+TOUCHES ACCORDS  OCT SUIV."},
+    [S_JAM_TIP] = {"Tieni ARP e suona: una progressione", "Hold ARP, play keys: a progression",
+                   "Mantén ARP y toca: una progresión", "ARP halten, Tasten spielen: eine Folge",
+                   "Tiens ARP et joue : une progression"},
 };
 #define S(k) (STR[k][th_ui])
 
