@@ -292,12 +292,12 @@ static const char *const STR[NSTR][NLANGS] = {
     [S_M_JAM_SUB] = {"scegli la tonalità, salta tra i suoi accordi", "set the key, jump between its chords",
                      "elige la tonalidad, salta entre sus acordes", "Tonart wählen, zwischen Akkorden springen",
                      "choisis la tonalité, saute entre ses accords"},
-    [S_H_JAM] = {"FX+TASTO TONICA  ARP+TASTI ACCORDI  OCT AVANTI", "FX+KEY ROOT  ARP+KEYS CHORDS  OCT NEXT",
-                 "FX+TECLA TÓNICA  ARP+TECLAS ACORDES  OCT SIGUE", "FX+TASTE GRUNDTON  ARP+TASTEN AKKORDE  OCT WEITER",
-                 "FX+TOUCHE TONIQUE  ARP+TOUCHES ACCORDS  OCT SUIV."},
-    [S_JAM_TIP] = {"Tieni ARP e suona: una progressione", "Hold ARP, play keys: a progression",
-                   "Mantén ARP y toca: una progresión", "ARP halten, Tasten spielen: eine Folge",
-                   "Tiens ARP et joue : une progression"},
+    [S_H_JAM] = {"FX+TASTO TONICA  ARP+TASTI ACCORDI  SELECT AVANTI", "FX+KEY ROOT  ARP+KEYS CHORDS  SELECT NEXT",
+                 "FX+TECLA TÓNICA  ARP+TECLAS ACORDES  SELECT SIGUE", "FX+TASTE TONIKA  ARP+TASTEN FOLGE  SELECT WEITER",
+                 "FX+TOUCHE TONIQUE  ARP+TOUCHES ACCORDS  SELECT SUIV."},
+    [S_JAM_TIP] = {"ALGO: quanti accordi. PRESET: una pronta", "ALGO: how many chords. PRESET: a ready one",
+                   "ALGO: cuántos acordes. PRESET: una hecha", "ALGO: wie viele Akkorde. PRESET: fertige",
+                   "ALGO : combien d'accords. PRESET : une prête"},
 };
 #define S(k) (STR[k][th_ui])
 

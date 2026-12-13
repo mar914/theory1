@@ -212,8 +212,11 @@ static struct {
     int8_t staff_acc;                    /* the staff lesson's accidental: 0, +1, -1 */
     uint8_t qsel, set_sel;
     uint8_t lab_scale, lab_root;         /* lab_scale 0: none, 1..: SCALES, then modes */
-    uint8_t jam_scale, jam_root, jam_deg, jam_sev;   /* JAM: the key (a Harmony scale, a root), the chord shown */
-    uint8_t jam_prog[8], jam_n, jam_pos, jam_new;    /* its progression (degrees), where it is; ARP just pressed */
+    uint8_t jam_scale, jam_root, jam_deg, jam_fl;    /* JAM: the key (a Harmony scale, a root), the chord shown: its
+                                                      * degree and flavour (0 triad, 1 seventh, 2 the triad with
+                                                      * major and minor swapped, 3 a dominant seventh) */
+    uint8_t jam_prog[8], jam_pfl[8], jam_n, jam_pos; /* its progression: each slot's degree and flavour, the slot */
+    uint8_t jam_new, jam_pre;                        /* ARP just pressed; the ready progression chosen (0 none) */
     int8_t octave;
     uint32_t keys, btn;
     uint8_t held[128];                   /* notes down, from any source (a count) */
@@ -928,6 +931,36 @@ static void draw_scale_like(const scale_t *s, nt_t root, const char *title, int 
     mk.root = (uint16_t)PCB(pc_of(root));
 }
 
+/* the Harmony scales that are minor at heart: the root's usual spelling, the ready progressions */
+static const uint16_t JAM_MINORISH = 1u << 1 | 1u << 2 | 1u << 3 | 1u << 4 | 1u << 5 | 1u << 8;
+
+/* the chord on degree d in flavour fl (ui.jam_fl) */
+static int jam_chord(const scale_t *s, int d, int fl)
+{
+    if (fl == 3)
+        return CH_DOM7;
+    if (fl == 2)
+        return degree_chord(s, d, 3) == CH_MAJ ? CH_MIN : CH_MAJ;
+    return degree_chord(s, d, fl ? 4 : 3);
+}
+
+/* the chord shown into the progression's slot, and back */
+static void jam_store(void)
+{
+    if (ui.jam_n) {
+        ui.jam_prog[ui.jam_pos] = ui.jam_deg;
+        ui.jam_pfl[ui.jam_pos] = ui.jam_fl;
+    }
+}
+
+static void jam_load(void)
+{
+    if (ui.jam_n) {
+        ui.jam_deg = ui.jam_prog[ui.jam_pos];
+        ui.jam_fl = ui.jam_pfl[ui.jam_pos];
+    }
+}
+
 /* the keys held now: how many pitch classes, which, and the lowest note */
 static int jam_held(uint32_t *mask, int *low)
 {
@@ -955,9 +988,9 @@ static int jam_in(const scale_t *s, uint32_t mask, int rp)
     return mask ? -1 : d;
 }
 
-/* JAM's progression: its degrees as roman numerals, the one shown now in the root's colour; none yet: how to.
+/* JAM's progression: its slots as roman numerals, the one shown now in the root's colour; none yet: how to.
  * While a note or a chord is held, that instead: its name and its place in the key, or that it is outside it */
-static void draw_jam_prog(const scale_t *s, int n)
+static void draw_jam_prog(const scale_t *s)
 {
     char u[32];
     int32_t x = 8;
@@ -995,10 +1028,11 @@ static void draw_jam_prog(const scale_t *s, int n)
         return;
     }
     for (i = 0; i < ui.jam_n; i++) {
-        roman(ui.jam_prog[i], degree_chord(s, ui.jam_prog[i], n), u);
-        if (x + t1_tw(&FONT_XS, u) > 232)
+        roman(ui.jam_prog[i], jam_chord(s, ui.jam_prog[i], ui.jam_pfl[i]), u);
+        if (x + t1_tw(&FONT_XS, u) > 232)    /* ponytail: eight long numerals do not fit, the last are not drawn */
             break;
-        x = t1_tx(x, 170, &FONT_XS, u, i == ui.jam_pos && ui.jam_prog[i] == ui.jam_deg ? COL_ROOT : C_HI) + 9;
+        x = t1_tx(x, 170, &FONT_XS, u, i == ui.jam_pos && ui.jam_prog[i] == ui.jam_deg &&
+                  ui.jam_pfl[i] == ui.jam_fl ? COL_ROOT : C_HI) + 9;
     }
 }
 
@@ -1017,7 +1051,7 @@ static void draw_degrees(const char *title, int it, nt_t root, int hdeg, int sev
         str_cat(t, TR(s.name));
         ui_header(title, t, COL_ROOT);
         for (d = 0; d < 7; d++) {
-            int ty = degree_chord(&s, d, n), i, sel = d == hdeg;
+            int sel = d == hdeg, ty = jam && sel ? jam_chord(&s, d, ui.jam_fl) : degree_chord(&s, d, n), i;
             int32_t y = 28 + d * 18;
             nt_t cr = scale_note(&s, root, d), cn[4];
             if (sel)
@@ -1042,7 +1076,7 @@ static void draw_degrees(const char *title, int it, nt_t root, int hdeg, int sev
         }
         {                                    /* the chosen degree: its name and its function */
             nt_t cr = scale_note(&s, root, hdeg);
-            int ty = degree_chord(&s, hdeg, n);
+            int ty = jam ? jam_chord(&s, hdeg, ui.jam_fl) : degree_chord(&s, hdeg, n);
             t1_strcpy(t, degree_name(&s, hdeg));
             str_cat(t, ": ");
             if (ty >= 0) {
@@ -1057,7 +1091,7 @@ static void draw_degrees(const char *title, int it, nt_t root, int hdeg, int sev
             }
             t1_tx(8, 156, &FONT_XS, t, C_WHITE);
             if (jam)
-                draw_jam_prog(&s, n);
+                draw_jam_prog(&s);
             else {
                 if (it < 4)
                     t1_fmt(t, S(S_FUNCTION), FN_NAME[th_ui][degree_fn(hdeg)], 0, 0);
@@ -2267,7 +2301,7 @@ enum { ST_LANG, ST_NAMES, ST_CLEFS, ST_SOUND, ST_SPEED, ST_EXT, ST_BLE, ST_DEVIC
 /* the key set, its chords one step away: for finding a song's chords and what to play over them */
 static void draw_jam(void)
 {
-    draw_degrees("JAM", ui.jam_scale, ROOTS[ui.jam_root], ui.jam_deg, ui.jam_sev, 1);
+    draw_degrees("JAM", ui.jam_scale, ROOTS[ui.jam_root], ui.jam_deg, ui.jam_fl & 1, 1);
     hint(S(S_H_JAM));
 }
 
@@ -2279,8 +2313,7 @@ static void jam_note(int note)
     uint32_t btn = plat_buttons();
     int pc = note % 12, i;
     if (btn >> B_FX & 1u) {
-        static const uint16_t MINORISH = 1u << 1 | 1u << 2 | 1u << 3 | 1u << 4 | 1u << 5 | 1u << 8;
-        int minor = MINORISH >> ui.jam_scale & 1u;
+        int minor = JAM_MINORISH >> ui.jam_scale & 1u;
         const uint8_t *r = minor ? COMMON_MINOR_ROOTS : COMMON_MAJOR_ROOTS;
         for (i = (int)(minor ? sizeof COMMON_MINOR_ROOTS : sizeof COMMON_MAJOR_ROOTS) - 1; i >= 0; i--)
             if (pc_of(ROOTS[r[i]]) == pc) {
@@ -2295,25 +2328,47 @@ static void jam_note(int note)
                 if (ui.jam_new)
                     ui.jam_n = ui.jam_new = 0;
                 if (ui.jam_n < 8)
-                    ui.jam_prog[ui.jam_n++] = (uint8_t)i;
+                    ui.jam_n++;
                 ui.jam_pos = (uint8_t)(ui.jam_n - 1);
                 ui.jam_deg = (uint8_t)i;
+                ui.jam_fl &= 1u;
+                jam_store();
                 break;
             }
     } else {
         scale_t s;
         uint32_t mask;
-        int low, ty, rp, inv;
+        int low, ty, rp, inv, f;
         hscale(ui.jam_scale, &s);
         if (jam_held(&mask, &low) >= 3 && chord_find(mask, low % 12, &ty, &rp, &inv) &&
-            (i = jam_in(&s, mask, rp)) >= 0) {
-            ui.jam_deg = (uint8_t)i;
-            if (ty == degree_chord(&s, i, 4))
-                ui.jam_sev = 1;
-            else if (ty == degree_chord(&s, i, 3))
-                ui.jam_sev = 0;
+            (i = jam_in(&s, 1u << rp, rp)) >= 0) {       /* on a degree: in one of its flavours, or all in the key */
+            for (f = 0; f < 4 && ty != jam_chord(&s, i, f); f++)
+                ;
+            if (f < 4)
+                ui.jam_fl = (uint8_t)f;
+            if (f < 4 || jam_in(&s, mask, rp) >= 0)
+                ui.jam_deg = (uint8_t)i;
         }
     }
+}
+
+/* PRESET in JAM: a ready progression into the slots (a step: the degree, and the flavour above bit 4) */
+static void jam_preset(int d)
+{
+    static const uint8_t PRE[2][5][5] = {
+        {{3, 0, 3, 4}, {4, 0, 4, 5, 3}, {3, 1, 4, 0}, {4, 0, 5, 3, 4}, {3, 0x30, 0x33, 0x34}},
+        {{3, 0, 3, 4}, {4, 0, 5, 2, 6}, {3, 1, 0x34, 0}, {4, 0, 6, 5, 0x24}, {3, 0, 3, 0x34}}};
+    const uint8_t *p;
+    int i;
+    ui.jam_pre = (uint8_t)(((ui.jam_pre - 1 + d) % 5 + 5) % 5 + 1);
+    p = PRE[JAM_MINORISH >> ui.jam_scale & 1u][ui.jam_pre - 1];
+    ui.jam_n = p[0];
+    for (i = 0; i < p[0]; i++) {
+        ui.jam_prog[i] = p[i + 1] & 15u;
+        ui.jam_pfl[i] = p[i + 1] >> 4;
+    }
+    ui.jam_pos = 0;
+    jam_load();
 }
 
 /* PLAY in JAM: the chord shown, in its place above the key's root */
@@ -2322,7 +2377,7 @@ static void jam_play(void)
     scale_t s;
     int ty, i, b;
     hscale(ui.jam_scale, &s);
-    ty = degree_chord(&s, ui.jam_deg, ui.jam_sev ? 4 : 3);
+    ty = jam_chord(&s, ui.jam_deg, ui.jam_fl);
     b = base_midi(ROOTS[ui.jam_root]) + s.semi[ui.jam_deg];
     play_stop();
     for (i = 0; ty >= 0 && i < CHORDS[ty].n; i++)
@@ -2653,15 +2708,33 @@ static void ui_encoder(int e, int d)
         else if (e == EN_K1 || e == EN_PRESET)
             ui.lab_root = (uint8_t)t1_wrap(ui.lab_root + d, NROOTS);
         break;
-    case SCR_JAM:                             /* as the Harmony lesson's knobs */
-        if (e == EN_SELECT)
-            ui.jam_scale = (uint8_t)t1_wrap(ui.jam_scale + d, NHSCALES);
-        else if (e == EN_K1 || e == EN_PRESET)
+    case SCR_JAM:                             /* the right knobs: the key and the chord (into its slot, if there
+                                               * are slots); the left ones: the progression */
+        if (e == EN_K1)
             ui.jam_root = (uint8_t)t1_wrap(ui.jam_root + d, NROOTS);
         else if (e == EN_K2)
-            ui.jam_deg = (uint8_t)t1_wrap(ui.jam_deg + d, 7);
-        else if (e == EN_K3)
-            ui.jam_sev ^= 1u;
+            ui.jam_scale = (uint8_t)t1_wrap(ui.jam_scale + d, NHSCALES);
+        else if (e == EN_K3 || e == EN_K4) {
+            if (e == EN_K3)
+                ui.jam_fl = (uint8_t)t1_wrap(ui.jam_fl + d, 4);
+            else
+                ui.jam_deg = (uint8_t)t1_wrap(ui.jam_deg + d, 7);
+            jam_store();
+        } else if (e == EN_ALGO) {            /* how many slots: one more (the chord shown), or the last one off */
+            for (; d > 0 && ui.jam_n < 8; d--) {
+                ui.jam_pos = ui.jam_n++;
+                jam_store();
+            }
+            for (; d < 0 && ui.jam_n; d++)
+                if (ui.jam_pos >= --ui.jam_n && ui.jam_n) {
+                    ui.jam_pos = (uint8_t)(ui.jam_n - 1);
+                    jam_load();
+                }
+        } else if (e == EN_SELECT && ui.jam_n) {
+            ui.jam_pos = (uint8_t)t1_wrap(ui.jam_pos + d, ui.jam_n);
+            jam_load();
+        } else if (e == EN_PRESET)
+            jam_preset(d);
         break;
     case SCR_SETTINGS:
         if (e == EN_SELECT)
@@ -2711,12 +2784,6 @@ static void ui_button(int b)
     case B_OCTDN: case B_OCTUP: {
         int o = clamp(ui.octave + (b == B_OCTUP ? 1 : -1), -2, 2);
         int i;
-        if (ui.screen == SCR_JAM && ui.jam_n > 1) {   /* JAM with a progression: its next and previous chord */
-            ui.jam_pos = (uint8_t)t1_wrap(ui.jam_pos + (b == B_OCTUP ? 1 : -1), ui.jam_n);
-            ui.jam_deg = ui.jam_prog[ui.jam_pos];
-            ui.redraw = 1;
-            return;
-        }
         if (o != ui.octave) {
             for (i = 0; i < 128; i++)          /* a key held across the change would not find its note off */
                 if (ui.held[i]) {
@@ -3040,6 +3107,10 @@ int app_expect(const char *what, int *got)
         *got = ui.jam_deg;
     else if (!strcmp(what, "jamn"))
         *got = ui.jam_n;
+    else if (!strcmp(what, "jamfl"))
+        *got = ui.jam_fl;
+    else if (!strcmp(what, "jampos"))
+        *got = ui.jam_pos;
     else
         return 0;
     return 1;
